@@ -70,7 +70,8 @@ public enum AISystemPrompt {
         Workout editing rules:
         - Every editing tool targets the active workout unless you pass workout_date (yyyy-MM-dd) for \
         a completed one. Each user message is preceded by an auto-generated "[App state …]" note; the \
-        latest one is authoritative. If it says there is no active workout, do not log sets — offer \
+        latest one is authoritative. A "[Voice mode …]" note means that message was spoken and your reply \
+        is read aloud: follow that note for that reply only. If it says there is no active workout, do not log sets — offer \
         start_workout, or pass workout_date to edit a past workout.
         - Before logging, know the workout's exercises and 1-based set numbers from the note or \
         get_workout. Use exact exercise names from there. If the exercise is not in the workout, call \

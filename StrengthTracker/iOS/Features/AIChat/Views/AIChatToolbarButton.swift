@@ -9,6 +9,8 @@ struct AIChatEntry {
     let viewModel: AIChatViewModel
     let userPreferencesService: UserPreferencesService
     let credentials: AICredentialsService
+    /// Talking to the assistant; nil where this iPhone cannot transcribe speech.
+    var voice: VoiceSessionController? = nil
 
     var isAvailable: Bool {
         userPreferencesService.aiChatEnabled && credentials.hasKey
@@ -92,7 +94,8 @@ struct AppPresentations: ViewModifier {
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $state.chat, onDismiss: state.chatDidDismiss) { presentation in
             AIChatView(viewModel: presentation.entry.viewModel,
-                userPreferencesService: presentation.entry.userPreferencesService)
+                userPreferencesService: presentation.entry.userPreferencesService,
+                voice: presentation.entry.voice)
         }
         .sheet(item: $state.summary, onDismiss: state.summaryDidDismiss) { presentation in
             PostWorkoutSummaryView(debrief: presentation.debrief, weightUnit: presentation.weightUnit) {

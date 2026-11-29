@@ -67,6 +67,9 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSHealthShareUsageDescription: "HellBentIron reads your workout data to display history and progress."
         NSHealthUpdateUsageDescription: "HellBentIron saves your strength training workouts to Apple Health."
+        NSMicrophoneUsageDescription: "HellBentIron listens when you talk to the AI assistant. Your speech is turned into text on your iPhone."
+        UIBackgroundModes:
+          - audio
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: se.gunnarstrandberg.hellbent.ios

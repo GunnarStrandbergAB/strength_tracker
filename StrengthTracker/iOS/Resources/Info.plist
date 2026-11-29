@@ -35,8 +35,14 @@
 	<string>HellBentIron reads your workout data to display history and progress.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>HellBentIron saves your strength training workouts to Apple Health.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HellBentIron listens when you talk to the AI assistant. Your speech is turned into text on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

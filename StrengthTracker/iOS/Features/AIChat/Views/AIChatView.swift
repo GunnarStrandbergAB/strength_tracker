@@ -15,6 +15,8 @@ import StrengthTrackerShared
 struct AIChatView: View {
     let viewModel: AIChatViewModel
     let userPreferencesService: UserPreferencesService
+    /// Talking to the assistant; nil where this iPhone cannot transcribe speech.
+    var voice: VoiceSessionController? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var inputText = ""
@@ -32,8 +34,12 @@ struct AIChatView: View {
                     text: $inputText,
                     isStreaming: viewModel.isStreaming,
                     isFocused: $isInputFocused,
+                    voice: voice,
                     onSend: send,
-                    onStop: { viewModel.stop() }
+                    onStop: {
+                        viewModel.stop()
+                        voice?.cancel()
+                    }
                 )
             }
             .modifier(ChatKeyboardAvoidance())
@@ -45,6 +51,7 @@ struct AIChatView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         isInputFocused = false
+                        voice?.cancel()
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")
@@ -65,7 +72,11 @@ struct AIChatView: View {
                         .accessibilityLabel("Hide keyboard")
                         .accessibilityIdentifier("chat-hide-keyboard")
                     }
+                    if let voice {
+                        VoiceSettingsMenu(voice: voice)
+                    }
                     Button {
+                        voice?.cancel()
                         viewModel.startNewConversation()
                         inputText = ""
                         isInputFocused = false
@@ -83,8 +94,27 @@ struct AIChatView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { isInputFocused = false }
         }
+        // A conversation asked for from outside (the "Talk to the assistant" shortcut)
+        // starts once the chat is on screen and the app is in front, which is when the
+        // microphone may be opened.
+        .onChange(of: VoiceStart(requests: voice?.conversationRequests ?? 0, isActive: scenePhase == .active), initial: true) { _, start in
+            if start.isActive { voice?.chatDidAppear() }
+        }
+        .onDisappear { voice?.cancel() }
         .task {
             await viewModel.loadLatestConversation()
+        }
+        .alert("Voice", isPresented: .init(
+            get: { voice?.errorMessage != nil },
+            set: { if !$0 { voice?.errorMessage = nil } }
+        )) {
+            if voice?.errorMessage == VoiceError.microphoneDenied.message,
+               let settings = URL(string: UIApplication.openSettingsURLString) {
+                Button("Open Settings") { UIApplication.shared.open(settings) }
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(voice?.errorMessage ?? "")
         }
         .alert("Error", isPresented: .init(
             get: { viewModel.errorMessage != nil },
@@ -102,6 +132,12 @@ struct AIChatView: View {
         viewModel.send(inputText)
         inputText = ""
     }
+}
+
+/// When to look for a conversation that was asked for from outside the chat.
+private struct VoiceStart: Equatable {
+    let requests: Int
+    let isActive: Bool
 }
 
 // MARK: - Scroll state

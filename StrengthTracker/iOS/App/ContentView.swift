@@ -25,6 +25,7 @@ struct ContentView: View {
     var aiChatClient: (any AIChatClient)? = nil
     var aiChatViewModel: AIChatViewModel? = nil
     var aiMemoryService: AIMemoryService? = nil
+    var voiceSession: VoiceSessionController? = nil
 
     init(
         navigation: AppNavigationState,
@@ -46,7 +47,8 @@ struct ContentView: View {
         aiCredentialsService: AICredentialsService? = nil,
         aiChatClient: (any AIChatClient)? = nil,
         aiChatViewModel: AIChatViewModel? = nil,
-        aiMemoryService: AIMemoryService? = nil
+        aiMemoryService: AIMemoryService? = nil,
+        voiceSession: VoiceSessionController? = nil
     ) {
         self.navigation = navigation
         self.dashboardViewModel = dashboardViewModel
@@ -68,6 +70,7 @@ struct ContentView: View {
         self.aiChatClient = aiChatClient
         self.aiChatViewModel = aiChatViewModel
         self.aiMemoryService = aiMemoryService
+        self.voiceSession = voiceSession
     }
 
     var body: some View {
@@ -166,6 +169,11 @@ struct ContentView: View {
         .onChange(of: WorkoutNavigationSnapshot(isActive: workoutViewModel.isActive, id: workoutViewModel.currentWorkout?.id)) { _, snapshot in
             navigation.workoutChanged(snapshot)
         }
+        // The "Talk to the assistant" shortcut asks for the chat; an open chat picks the
+        // request up itself.
+        .onChange(of: voiceSession?.conversationRequests ?? 0, initial: true) { _, requests in
+            if requests > 0 { openAIChat() }
+        }
     }
 
     private var aiChatEntry: AIChatEntry? {
@@ -173,7 +181,8 @@ struct ContentView: View {
         return AIChatEntry(
             viewModel: aiChatViewModel,
             userPreferencesService: userPreferencesService,
-            credentials: aiCredentialsService
+            credentials: aiCredentialsService,
+            voice: voiceSession
         )
     }
 

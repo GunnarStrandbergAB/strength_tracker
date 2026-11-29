@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var preferencesService: UserPreferencesService
     @State private var bodyWeightText: String = ""
     @Environment(BodyWeightProvider.self) private var bodyWeightProvider: BodyWeightProvider?
+    /// Talking to the assistant; nil where this iPhone cannot transcribe speech.
+    @Environment(VoiceSessionController.self) private var voiceSession: VoiceSessionController?
     @State private var healthSyncMessage: String?
     private var connectivityManager: ConnectivityManager?
     var proFeatureGate: ProFeatureGate? = nil
@@ -289,6 +291,9 @@ struct SettingsView: View {
                 // AI Assistant Section
                 if let aiCredentialsService {
                     aiAssistantSection(credentials: aiCredentialsService)
+                    if let voiceSession, preferencesService.aiChatEnabled {
+                        VoiceSettingsSection(voice: voiceSession)
+                    }
                 }
 
                 // Legal Section
