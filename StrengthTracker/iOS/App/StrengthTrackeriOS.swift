@@ -12,6 +12,7 @@ import WidgetKit
 #endif
 
 import UserNotifications
+import AppIntents
 
 // MARK: - Notification Delegate (foreground delivery + tap handling)
 
@@ -41,11 +42,15 @@ class AppNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 @main
 struct StrengthTrackeriOSApp: App {
     let container: AppContainer
+    /// Talking to the assistant; nil where this iPhone cannot transcribe speech.
+    let voiceSession: VoiceSessionController?
     private let notificationDelegate = AppNotificationDelegate()
 
     init() {
         do {
             container = try AppContainer()
+            voiceSession = Self.makeVoiceSession(container)
+            Self.registerShortcuts(container, voice: voiceSession)
 
             // Initialize WatchConnectivity
             #if canImport(WatchConnectivity)
@@ -125,20 +130,55 @@ struct StrengthTrackeriOSApp: App {
         }
     }
 
+    /// The voice session lives in the app layer because the microphone and the system
+    /// voices are iPhone-only; the logic it drives is shared.
+    private static func makeVoiceSession(_ container: AppContainer) -> VoiceSessionController? {
+        guard #available(iOS 26, *) else { return nil }
+        let audio = VoiceAudioSession()
+        let session = VoiceSessionController(
+            chat: container.aiChatViewModel,
+            transcriber: MicrophoneTranscriber(),
+            speaker: SystemSpeaker(),
+            audio: audio
+        )
+        audio.onInterruption = { [weak session] in session?.cancel() }
+        // The workout's exercise names are the words most worth getting right.
+        let workout = container.workoutViewModel
+        session.hintProvider = { [weak workout] in
+            workout?.currentWorkout?.exercises.map(\.exercise.name) ?? []
+        }
+        return session
+    }
+
+    /// Siri and Action button shortcuts run inside the app and find it through this.
+    private static func registerShortcuts(_ container: AppContainer, voice: VoiceSessionController?) {
+        let preferences = container.userPreferencesService
+        let credentials = container.aiCredentialsService
+        let isAvailable: @MainActor () -> Bool = { preferences.aiChatEnabled && credentials.hasKey }
+        let bridge = AssistantShortcutBridge(
+            answers: SpokenAnswerService(chat: container.aiChatViewModel, isAvailable: isAvailable),
+            voice: voice,
+            isAvailable: isAvailable
+        )
+        AppDependencyManager.shared.add(dependency: bridge)
+    }
+
     var body: some Scene {
         WindowGroup {
-            ContentViewWrapper(container: container)
+            ContentViewWrapper(container: container, voiceSession: voiceSession)
         }
         .modelContainer(container.modelContainer)
         .environment(container.bodyWeightProvider)
         .environment(container.dataRevision)
         .environment(container.weightRecordingService)
+        .environment(voiceSession)
     }
 
 }
 
 struct ContentViewWrapper: View {
     let container: AppContainer
+    var voiceSession: VoiceSessionController? = nil
     @Environment(\.scenePhase) private var scenePhase
     @State private var restoreTimedOut = false
     @State private var navigation = AppNavigationState()
@@ -166,7 +206,8 @@ struct ContentViewWrapper: View {
                 aiCredentialsService: container.aiCredentialsService,
                 aiChatClient: container.aiChatClient,
                 aiChatViewModel: container.makeAIChatViewModel(),
-                aiMemoryService: container.aiMemoryService
+                aiMemoryService: container.aiMemoryService,
+                voiceSession: voiceSession
             )
         }
     }

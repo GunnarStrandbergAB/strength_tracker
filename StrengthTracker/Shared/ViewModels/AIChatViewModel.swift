@@ -1,6 +1,26 @@
 import Foundation
 import Observation
 
+/// How one turn ended, for callers that wait for it: the voice session reads the reply
+/// aloud, and a Siri question hands it back to Siri.
+public struct ChatTurnOutcome: Equatable, Sendable {
+    /// The assistant's text for the whole turn.
+    public var reply = ""
+    /// A card that waits for the user on screen.
+    public var producedDraft = false
+    /// The error shown in the chat, when the turn failed.
+    public var failure: String?
+    /// The turn was stopped or replaced before it finished.
+    public var wasStopped = false
+
+    public init(reply: String = "", producedDraft: Bool = false, failure: String? = nil, wasStopped: Bool = false) {
+        self.reply = reply
+        self.producedDraft = producedDraft
+        self.failure = failure
+        self.wasStopped = wasStopped
+    }
+}
+
 @MainActor
 @Observable
 public final class AIChatViewModel {
@@ -33,7 +53,7 @@ public final class AIChatViewModel {
     private var conversation: ChatConversation?
     /// Notes queued for the next turn (e.g. "[User accepted the proposed template 'Legs A']").
     private var pendingContextNotes: [String] = []
-    private var currentTask: Task<Void, Never>?
+    private var currentTask: Task<ChatTurnOutcome, Never>?
     private var lastUserText: String?
     @ObservationIgnored private var conversationRevision = UUID()
     @ObservationIgnored private var didLoadConversation = false
@@ -90,8 +110,20 @@ public final class AIChatViewModel {
     // MARK: - Sending
 
     public func send(_ text: String) {
+        _ = begin(text, turnNote: nil)
+    }
+
+    /// Sends a message and waits for the whole turn. `turnNote` travels with this turn
+    /// only, like the app-state note. Nil when nothing was sent: the text was empty or
+    /// another turn is running.
+    public func ask(_ text: String, turnNote: String? = nil) async -> ChatTurnOutcome? {
+        guard let task = begin(text, turnNote: turnNote) else { return nil }
+        return await task.value
+    }
+
+    private func begin(_ text: String, turnNote: String?) -> Task<ChatTurnOutcome, Never>? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isStreaming else { return }
+        guard !trimmed.isEmpty, !isStreaming else { return nil }
         lastUserText = trimmed
         errorMessage = nil
         isStreaming = true
@@ -100,9 +132,11 @@ public final class AIChatViewModel {
         let turnID = UUID()
         currentTurnID = turnID
 
-        currentTask = Task { [weak self] in
-            await self?.runTurn(userText: trimmed, turnID: turnID)
+        let task = Task { [weak self] in
+            await self?.runTurn(userText: trimmed, turnNote: turnNote, turnID: turnID) ?? ChatTurnOutcome(wasStopped: true)
         }
+        currentTask = task
+        return task
     }
 
     /// Re-sends the last user message after a failure.
@@ -197,10 +231,12 @@ public final class AIChatViewModel {
 
     // MARK: - Turn execution
 
-    private func runTurn(userText: String, turnID: UUID) async {
-        guard !Task.isCancelled, currentTurnID == turnID else { return }
+    private func runTurn(userText: String, turnNote: String?, turnID: UUID) async -> ChatTurnOutcome {
+        var outcome = ChatTurnOutcome()
+        let stopped = ChatTurnOutcome(wasStopped: true)
+        guard !Task.isCancelled, currentTurnID == turnID else { return stopped }
         let conversation = await ensureConversation(firstMessage: userText)
-        guard !Task.isCancelled, currentTurnID == turnID else { return }
+        guard !Task.isCancelled, currentTurnID == turnID else { return stopped }
 
         let userMessage = ChatMessage(role: .user, text: userText)
         messages.append(userMessage)
@@ -212,6 +248,7 @@ public final class AIChatViewModel {
         }
         notes += pendingContextNotes
         pendingContextNotes = []
+        if let turnNote { notes.append(turnNote) }
 
         var assistantMessage: ChatMessage?
         /// The receipt card consecutive write receipts merge into.
@@ -225,7 +262,7 @@ public final class AIChatViewModel {
         )
 
         for await event in events {
-            guard !Task.isCancelled, currentTurnID == turnID else { return }
+            guard !Task.isCancelled, currentTurnID == turnID else { return stopped }
             if case .assistantDelta = event {} else { flushStreamingMessage() }
             switch event {
             case .assistantDelta(let delta):
@@ -281,6 +318,7 @@ public final class AIChatViewModel {
                     receiptMessage = nil
                     messages.append(draftMessage)
                     persistMessage(draftMessage)
+                    outcome.producedDraft = true
                 }
 
             case .receiptProduced(let receipt):
@@ -323,7 +361,8 @@ public final class AIChatViewModel {
                     }
                 }
 
-            case .turnCompleted(let responseID, _, _):
+            case .turnCompleted(let responseID, let text, _):
+                outcome.reply = text
                 if let message = assistantMessage {
                     persistMessage(message, update: true)
                 }
@@ -350,18 +389,20 @@ public final class AIChatViewModel {
                         : message
                 )
                 messages.append(errorBubble)
+                outcome.failure = errorBubble.text
                 // Later deltas must start a fresh bubble, never overwrite the error.
                 assistantMessage = nil
                 receiptMessage = nil
             }
         }
 
-        guard !Task.isCancelled, currentTurnID == turnID else { return }
+        guard !Task.isCancelled, currentTurnID == turnID else { return stopped }
         flushStreamingMessage()
         currentTurnID = nil
         currentTask = nil
         activeToolName = nil
         isStreaming = false
+        return outcome
     }
 
     private func ensureConversation(firstMessage: String) async -> ChatConversation {
